@@ -1,0 +1,18 @@
+go 1.22
+
+use (
+	./platform/api-gateway
+	./platform/api-key-management
+	./platform/application-management
+	./platform/tenant-management
+	./platform/usage-management
+	./services/analytics-service
+	./services/audit-log-service
+	./services/email-service
+	./services/file-service
+	./services/notification-service
+	./services/pdf-service
+	./services/scheduler-service
+	./services/sms-service
+	./services/webhook-service
+)
