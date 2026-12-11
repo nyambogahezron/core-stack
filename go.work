@@ -8,7 +8,7 @@ use (
 	./platform/usage-management
 	./services/analytics-service
 	./services/audit-log-service
-	./services/email-service
+	./services/email
 	./services/file-service
 	./services/notification-service
 	./services/pdf-service
