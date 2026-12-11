@@ -1,0 +1,9 @@
+DROP TABLE IF EXISTS email_usage_daily;
+DROP TABLE IF EXISTS email_events;
+DROP TABLE IF EXISTS email_attachments;
+DROP TABLE IF EXISTS delivery_attempts;
+DROP TABLE IF EXISTS email_recipients;
+DROP TABLE IF EXISTS email_messages;
+DROP TABLE IF EXISTS provider_configs;
+DROP TABLE IF EXISTS email_template_versions;
+DROP TABLE IF EXISTS email_templates;
