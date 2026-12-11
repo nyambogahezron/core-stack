@@ -12,7 +12,9 @@ import (
 
 type Querier interface {
 	AddEmailAttachment(ctx context.Context, arg AddEmailAttachmentParams) (EmailAttachment, error)
+	AddEmailAttachmentForApplication(ctx context.Context, arg AddEmailAttachmentForApplicationParams) (EmailAttachment, error)
 	AddEmailRecipient(ctx context.Context, arg AddEmailRecipientParams) (EmailRecipient, error)
+	AddEmailRecipientForApplication(ctx context.Context, arg AddEmailRecipientForApplicationParams) (EmailRecipient, error)
 	AggregateEmailStatusVolume(ctx context.Context, arg AggregateEmailStatusVolumeParams) (AggregateEmailStatusVolumeRow, error)
 	AggregateEmailVolumeByDay(ctx context.Context, arg AggregateEmailVolumeByDayParams) ([]AggregateEmailVolumeByDayRow, error)
 	ClaimPendingEmails(ctx context.Context, arg ClaimPendingEmailsParams) ([]EmailMessage, error)
@@ -20,6 +22,7 @@ type Querier interface {
 	CountEmailsByApplicationAndDateRange(ctx context.Context, arg CountEmailsByApplicationAndDateRangeParams) (int64, error)
 	CountEmailsByStatus(ctx context.Context, applicationID pgtype.UUID) ([]CountEmailsByStatusRow, error)
 	CreateDeliveryAttempt(ctx context.Context, arg CreateDeliveryAttemptParams) (DeliveryAttempt, error)
+	CreateDeliveryAttemptForApplication(ctx context.Context, arg CreateDeliveryAttemptForApplicationParams) (DeliveryAttempt, error)
 	CreateEmail(ctx context.Context, arg CreateEmailParams) (EmailMessage, error)
 	CreateEmailTemplate(ctx context.Context, arg CreateEmailTemplateParams) (EmailTemplate, error)
 	CreateEmailTemplateVersion(ctx context.Context, arg CreateEmailTemplateVersionParams) (EmailTemplateVersion, error)
@@ -30,6 +33,7 @@ type Querier interface {
 	GetEmailDetailsWithRecipients(ctx context.Context, arg GetEmailDetailsWithRecipientsParams) (GetEmailDetailsWithRecipientsRow, error)
 	GetEmailTemplateByID(ctx context.Context, arg GetEmailTemplateByIDParams) (EmailTemplate, error)
 	GetEmailTemplateByKey(ctx context.Context, arg GetEmailTemplateByKeyParams) (EmailTemplate, error)
+	GetEmailTemplateForUpdate(ctx context.Context, arg GetEmailTemplateForUpdateParams) (EmailTemplate, error)
 	GetEmailTemplateVersion(ctx context.Context, arg GetEmailTemplateVersionParams) (EmailTemplateVersion, error)
 	GetLatestDeliveryAttempt(ctx context.Context, arg GetLatestDeliveryAttemptParams) (DeliveryAttempt, error)
 	GetProviderConfigByID(ctx context.Context, arg GetProviderConfigByIDParams) (ProviderConfig, error)
@@ -44,22 +48,24 @@ type Querier interface {
 	ListEmailsByApplicationAndCreatedRange(ctx context.Context, arg ListEmailsByApplicationAndCreatedRangeParams) ([]EmailMessage, error)
 	ListEmailsByApplicationAndRecipient(ctx context.Context, arg ListEmailsByApplicationAndRecipientParams) ([]EmailMessage, error)
 	ListEmailsByApplicationAndStatus(ctx context.Context, arg ListEmailsByApplicationAndStatusParams) ([]EmailMessage, error)
+	ListEmailsByFilters(ctx context.Context, arg ListEmailsByFiltersParams) ([]EmailMessage, error)
 	ListEmailsEligibleForRetry(ctx context.Context, limitCount int32) ([]EmailMessage, error)
+	ListEmailsEligibleForRetryByApplication(ctx context.Context, arg ListEmailsEligibleForRetryByApplicationParams) ([]EmailMessage, error)
 	ListRecentApplicationEmailEvents(ctx context.Context, arg ListRecentApplicationEmailEventsParams) ([]EmailEvent, error)
 	ListRecentEmailHistory(ctx context.Context, arg ListRecentEmailHistoryParams) ([]EmailMessage, error)
-	RecordDeliveryAttemptRetry(ctx context.Context, arg RecordDeliveryAttemptRetryParams) error
+	RecordDeliveryAttemptRetry(ctx context.Context, arg RecordDeliveryAttemptRetryParams) (int64, error)
 	RecordEmailEvent(ctx context.Context, arg RecordEmailEventParams) (EmailEvent, error)
 	RecoverExpiredEmailLeases(ctx context.Context) error
-	RemoveEmailAttachment(ctx context.Context, arg RemoveEmailAttachmentParams) error
+	RemoveEmailAttachment(ctx context.Context, arg RemoveEmailAttachmentParams) (int64, error)
 	ScheduleEmailRetry(ctx context.Context, arg ScheduleEmailRetryParams) error
-	SetEmailTemplateActive(ctx context.Context, arg SetEmailTemplateActiveParams) error
-	SetProviderConfigActive(ctx context.Context, arg SetProviderConfigActiveParams) error
-	UpdateDeliveryAttemptResult(ctx context.Context, arg UpdateDeliveryAttemptResultParams) error
-	UpdateEmailScheduledAt(ctx context.Context, arg UpdateEmailScheduledAtParams) error
-	UpdateEmailStatus(ctx context.Context, arg UpdateEmailStatusParams) error
-	UpdateEmailTemplate(ctx context.Context, arg UpdateEmailTemplateParams) error
-	UpdateProviderConfigMetadata(ctx context.Context, arg UpdateProviderConfigMetadataParams) error
-	UpdateRecipientDeliveryStatus(ctx context.Context, arg UpdateRecipientDeliveryStatusParams) error
+	SetEmailTemplateActive(ctx context.Context, arg SetEmailTemplateActiveParams) (int64, error)
+	SetProviderConfigActive(ctx context.Context, arg SetProviderConfigActiveParams) (int64, error)
+	UpdateDeliveryAttemptResult(ctx context.Context, arg UpdateDeliveryAttemptResultParams) (int64, error)
+	UpdateEmailScheduledAt(ctx context.Context, arg UpdateEmailScheduledAtParams) (int64, error)
+	UpdateEmailStatus(ctx context.Context, arg UpdateEmailStatusParams) (int64, error)
+	UpdateEmailTemplate(ctx context.Context, arg UpdateEmailTemplateParams) (int64, error)
+	UpdateProviderConfigMetadata(ctx context.Context, arg UpdateProviderConfigMetadataParams) (int64, error)
+	UpdateRecipientDeliveryStatus(ctx context.Context, arg UpdateRecipientDeliveryStatusParams) (int64, error)
 	UpsertEmailUsageDaily(ctx context.Context, arg UpsertEmailUsageDailyParams) error
 }
 

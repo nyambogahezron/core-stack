@@ -1,4 +1,4 @@
-module github.com/nyambogahezron/core-stack/services/email-service
+module github.com/nyambogahezron/core-stack/services/email
 
 go 1.22.0
 

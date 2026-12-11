@@ -14,16 +14,25 @@ RETURNING id, application_id, name, key, active, current_version, created_at, up
 INSERT INTO email_template_versions (
     template_id, version, subject_template, html_template, text_template,
     variable_definitions
-) VALUES (
-    sqlc.arg(template_id),
-    sqlc.arg(version),
-    sqlc.arg(subject_template),
-    sqlc.narg(html_template),
-    sqlc.narg(text_template),
-    COALESCE(sqlc.narg(variable_definitions), '{}'::jsonb)
 )
+SELECT t.id AS template_id,
+       sqlc.arg(version) AS version,
+       sqlc.arg(subject_template) AS subject_template,
+       sqlc.narg(html_template) AS html_template,
+       sqlc.narg(text_template) AS text_template,
+       COALESCE(sqlc.narg(variable_definitions), '{}'::jsonb) AS variable_definitions
+FROM email_templates t
+WHERE t.id = sqlc.arg(template_id)
+  AND t.application_id = sqlc.arg(application_id)
 RETURNING id, template_id, version, subject_template, html_template,
           text_template, variable_definitions, created_at;
+
+-- name: GetEmailTemplateForUpdate :one
+SELECT id, application_id, name, key, active, current_version, created_at, updated_at
+FROM email_templates
+WHERE id = sqlc.arg(id)
+  AND application_id = sqlc.arg(application_id)
+FOR UPDATE;
 
 -- name: GetEmailTemplateByID :one
 SELECT id, application_id, name, key, active, current_version, created_at, updated_at
@@ -43,7 +52,7 @@ FROM email_templates
 WHERE application_id = sqlc.arg(application_id)
 ORDER BY name, key;
 
--- name: UpdateEmailTemplate :exec
+-- name: UpdateEmailTemplate :execrows
 UPDATE email_templates
 SET name = COALESCE(sqlc.narg(name), name),
     active = COALESCE(sqlc.narg(active), active),
@@ -52,7 +61,7 @@ SET name = COALESCE(sqlc.narg(name), name),
 WHERE id = sqlc.arg(id)
   AND application_id = sqlc.arg(application_id);
 
--- name: SetEmailTemplateActive :exec
+-- name: SetEmailTemplateActive :execrows
 UPDATE email_templates
 SET active = sqlc.arg(active),
     updated_at = now()

@@ -1,13 +1,15 @@
 -- name: RecordEmailEvent :one
 INSERT INTO email_events (
     email_id, application_id, event_type, event_data, occurred_at
-) VALUES (
-    sqlc.arg(email_id),
-    sqlc.arg(application_id),
-    sqlc.arg(event_type),
-    COALESCE(sqlc.narg(event_data), '{}'::jsonb),
-    COALESCE(sqlc.narg(occurred_at), now())
-)
+) SELECT
+    e.id,
+    e.application_id,
+    sqlc.arg(event_type) AS event_type,
+    COALESCE(sqlc.narg(event_data), '{}'::jsonb) AS event_data,
+    COALESCE(sqlc.narg(occurred_at), now()) AS occurred_at
+FROM email_messages e
+WHERE e.id = sqlc.arg(email_id)
+  AND e.application_id = sqlc.arg(application_id)
 RETURNING id, email_id, application_id, event_type, event_data, occurred_at;
 
 -- name: ListEmailEvents :many

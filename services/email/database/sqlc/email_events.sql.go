@@ -99,31 +99,33 @@ func (q *Queries) ListRecentApplicationEmailEvents(ctx context.Context, arg List
 const recordEmailEvent = `-- name: RecordEmailEvent :one
 INSERT INTO email_events (
     email_id, application_id, event_type, event_data, occurred_at
-) VALUES (
-    $1,
-    $2,
-    $3,
-    COALESCE($4, '{}'::jsonb),
-    COALESCE($5, now())
-)
+) SELECT
+    e.id,
+    e.application_id,
+    $1 AS event_type,
+    COALESCE($2, '{}'::jsonb) AS event_data,
+    COALESCE($3, now()) AS occurred_at
+FROM email_messages e
+WHERE e.id = $4
+  AND e.application_id = $5
 RETURNING id, email_id, application_id, event_type, event_data, occurred_at
 `
 
 type RecordEmailEventParams struct {
-	EmailID       pgtype.UUID `json:"email_id"`
-	ApplicationID pgtype.UUID `json:"application_id"`
-	EventType     string      `json:"event_type"`
-	EventData     interface{} `json:"event_data"`
-	OccurredAt    interface{} `json:"occurred_at"`
+	EventType     string             `json:"event_type"`
+	EventData     []byte             `json:"event_data"`
+	OccurredAt    pgtype.Timestamptz `json:"occurred_at"`
+	EmailID       pgtype.UUID        `json:"email_id"`
+	ApplicationID pgtype.UUID        `json:"application_id"`
 }
 
 func (q *Queries) RecordEmailEvent(ctx context.Context, arg RecordEmailEventParams) (EmailEvent, error) {
 	row := q.db.QueryRow(ctx, recordEmailEvent,
-		arg.EmailID,
-		arg.ApplicationID,
 		arg.EventType,
 		arg.EventData,
 		arg.OccurredAt,
+		arg.EmailID,
+		arg.ApplicationID,
 	)
 	var i EmailEvent
 	err := row.Scan(

@@ -65,6 +65,30 @@ ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(limit_count)
 OFFSET sqlc.arg(offset_count);
 
+-- name: ListEmailsByFilters :many
+SELECT e.id, e.application_id, e.template_id, e.template_version_id,
+       e.sender_name, e.sender_email, e.subject, e.html_body, e.text_body,
+       e.message_metadata, e.priority, e.status, e.scheduled_at,
+       e.idempotency_key, e.created_at, e.updated_at, e.sent_at, e.completed_at,
+       e.processing_started_at, e.lease_owner, e.lease_expires_at,
+       e.next_retry_at, e.retry_count
+FROM email_messages e
+WHERE e.application_id = sqlc.arg(application_id)
+  AND (sqlc.narg(status)::text IS NULL OR e.status = sqlc.narg(status))
+  AND (sqlc.narg(created_from)::timestamptz IS NULL
+       OR e.created_at >= sqlc.narg(created_from))
+  AND (sqlc.narg(created_to)::timestamptz IS NULL
+       OR e.created_at < sqlc.narg(created_to))
+  AND (sqlc.narg(recipient_email)::text IS NULL OR EXISTS (
+      SELECT 1
+      FROM email_recipients r
+      WHERE r.email_id = e.id
+        AND r.email_address = sqlc.narg(recipient_email)
+  ))
+ORDER BY e.created_at DESC, e.id DESC
+LIMIT sqlc.arg(limit_count)
+OFFSET sqlc.arg(offset_count);
+
 -- name: ListEmailsByApplicationAndStatus :many
 SELECT id, application_id, template_id, template_version_id, sender_name,
        sender_email, subject, html_body, text_body, message_metadata,
@@ -103,7 +127,7 @@ WHERE e.application_id = sqlc.arg(application_id)
   AND r.email_address = sqlc.arg(recipient_email)
 ORDER BY e.created_at DESC, e.id DESC;
 
--- name: UpdateEmailStatus :exec
+-- name: UpdateEmailStatus :execrows
 UPDATE email_messages
 SET status = sqlc.arg(status),
     updated_at = now(),
@@ -114,7 +138,7 @@ SET status = sqlc.arg(status),
 WHERE id = sqlc.arg(id)
   AND application_id = sqlc.arg(application_id);
 
--- name: UpdateEmailScheduledAt :exec
+-- name: UpdateEmailScheduledAt :execrows
 UPDATE email_messages
 SET scheduled_at = sqlc.arg(scheduled_at),
     updated_at = now()

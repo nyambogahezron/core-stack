@@ -58,6 +58,57 @@ func (q *Queries) AddEmailRecipient(ctx context.Context, arg AddEmailRecipientPa
 	return i, err
 }
 
+const addEmailRecipientForApplication = `-- name: AddEmailRecipientForApplication :one
+INSERT INTO email_recipients (
+    email_id, recipient_type, email_address, display_name, status
+)
+SELECT e.id AS email_id,
+       $1 AS recipient_type,
+       $2 AS email_address,
+       $3 AS display_name,
+       COALESCE($4, 'pending') AS status
+FROM email_messages e
+WHERE e.id = $5
+  AND e.application_id = $6
+RETURNING id, email_id, recipient_type, email_address, display_name, status,
+          provider_message_id, error_message, delivered_at, created_at, updated_at
+`
+
+type AddEmailRecipientForApplicationParams struct {
+	RecipientType string      `json:"recipient_type"`
+	EmailAddress  string      `json:"email_address"`
+	DisplayName   pgtype.Text `json:"display_name"`
+	Status        pgtype.Text `json:"status"`
+	EmailID       pgtype.UUID `json:"email_id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+}
+
+func (q *Queries) AddEmailRecipientForApplication(ctx context.Context, arg AddEmailRecipientForApplicationParams) (EmailRecipient, error) {
+	row := q.db.QueryRow(ctx, addEmailRecipientForApplication,
+		arg.RecipientType,
+		arg.EmailAddress,
+		arg.DisplayName,
+		arg.Status,
+		arg.EmailID,
+		arg.ApplicationID,
+	)
+	var i EmailRecipient
+	err := row.Scan(
+		&i.ID,
+		&i.EmailID,
+		&i.RecipientType,
+		&i.EmailAddress,
+		&i.DisplayName,
+		&i.Status,
+		&i.ProviderMessageID,
+		&i.ErrorMessage,
+		&i.DeliveredAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getRecipientDeliveryDetails = `-- name: GetRecipientDeliveryDetails :one
 SELECT r.id, r.email_id, r.recipient_type, r.email_address, r.display_name,
        r.status, r.provider_message_id, r.error_message, r.delivered_at,
@@ -142,7 +193,7 @@ func (q *Queries) ListEmailRecipients(ctx context.Context, arg ListEmailRecipien
 	return items, nil
 }
 
-const updateRecipientDeliveryStatus = `-- name: UpdateRecipientDeliveryStatus :exec
+const updateRecipientDeliveryStatus = `-- name: UpdateRecipientDeliveryStatus :execrows
 UPDATE email_recipients r
 SET status = $1,
     provider_message_id = COALESCE($2, r.provider_message_id),
@@ -165,13 +216,16 @@ type UpdateRecipientDeliveryStatusParams struct {
 	ApplicationID     pgtype.UUID `json:"application_id"`
 }
 
-func (q *Queries) UpdateRecipientDeliveryStatus(ctx context.Context, arg UpdateRecipientDeliveryStatusParams) error {
-	_, err := q.db.Exec(ctx, updateRecipientDeliveryStatus,
+func (q *Queries) UpdateRecipientDeliveryStatus(ctx context.Context, arg UpdateRecipientDeliveryStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateRecipientDeliveryStatus,
 		arg.Status,
 		arg.ProviderMessageID,
 		arg.ErrorMessage,
 		arg.ID,
 		arg.ApplicationID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

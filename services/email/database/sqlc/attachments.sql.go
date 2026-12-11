@@ -53,6 +53,52 @@ func (q *Queries) AddEmailAttachment(ctx context.Context, arg AddEmailAttachment
 	return i, err
 }
 
+const addEmailAttachmentForApplication = `-- name: AddEmailAttachmentForApplication :one
+INSERT INTO email_attachments (
+    email_id, file_id, filename, mime_type, file_size_bytes
+)
+SELECT e.id AS email_id,
+       $1 AS file_id,
+       $2 AS filename,
+       $3 AS mime_type,
+       $4 AS file_size_bytes
+FROM email_messages e
+WHERE e.id = $5
+  AND e.application_id = $6
+RETURNING id, email_id, file_id, filename, mime_type, file_size_bytes, created_at
+`
+
+type AddEmailAttachmentForApplicationParams struct {
+	FileID        pgtype.UUID `json:"file_id"`
+	Filename      string      `json:"filename"`
+	MimeType      pgtype.Text `json:"mime_type"`
+	FileSizeBytes pgtype.Int8 `json:"file_size_bytes"`
+	EmailID       pgtype.UUID `json:"email_id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+}
+
+func (q *Queries) AddEmailAttachmentForApplication(ctx context.Context, arg AddEmailAttachmentForApplicationParams) (EmailAttachment, error) {
+	row := q.db.QueryRow(ctx, addEmailAttachmentForApplication,
+		arg.FileID,
+		arg.Filename,
+		arg.MimeType,
+		arg.FileSizeBytes,
+		arg.EmailID,
+		arg.ApplicationID,
+	)
+	var i EmailAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.EmailID,
+		&i.FileID,
+		&i.Filename,
+		&i.MimeType,
+		&i.FileSizeBytes,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listEmailAttachments = `-- name: ListEmailAttachments :many
 SELECT a.id, a.email_id, a.file_id, a.filename, a.mime_type,
        a.file_size_bytes, a.created_at
@@ -96,20 +142,25 @@ func (q *Queries) ListEmailAttachments(ctx context.Context, arg ListEmailAttachm
 	return items, nil
 }
 
-const removeEmailAttachment = `-- name: RemoveEmailAttachment :exec
+const removeEmailAttachment = `-- name: RemoveEmailAttachment :execrows
 DELETE FROM email_attachments a
 USING email_messages e
 WHERE a.id = $1
+  AND a.email_id = $2
   AND a.email_id = e.id
-  AND e.application_id = $2
+  AND e.application_id = $3
 `
 
 type RemoveEmailAttachmentParams struct {
 	ID            pgtype.UUID `json:"id"`
+	EmailID       pgtype.UUID `json:"email_id"`
 	ApplicationID pgtype.UUID `json:"application_id"`
 }
 
-func (q *Queries) RemoveEmailAttachment(ctx context.Context, arg RemoveEmailAttachmentParams) error {
-	_, err := q.db.Exec(ctx, removeEmailAttachment, arg.ID, arg.ApplicationID)
-	return err
+func (q *Queries) RemoveEmailAttachment(ctx context.Context, arg RemoveEmailAttachmentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeEmailAttachment, arg.ID, arg.EmailID, arg.ApplicationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

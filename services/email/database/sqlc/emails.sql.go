@@ -701,6 +701,93 @@ func (q *Queries) ListEmailsByApplicationAndStatus(ctx context.Context, arg List
 	return items, nil
 }
 
+const listEmailsByFilters = `-- name: ListEmailsByFilters :many
+SELECT e.id, e.application_id, e.template_id, e.template_version_id,
+       e.sender_name, e.sender_email, e.subject, e.html_body, e.text_body,
+       e.message_metadata, e.priority, e.status, e.scheduled_at,
+       e.idempotency_key, e.created_at, e.updated_at, e.sent_at, e.completed_at,
+       e.processing_started_at, e.lease_owner, e.lease_expires_at,
+       e.next_retry_at, e.retry_count
+FROM email_messages e
+WHERE e.application_id = $1
+  AND ($2::text IS NULL OR e.status = $2)
+  AND ($3::timestamptz IS NULL
+       OR e.created_at >= $3)
+  AND ($4::timestamptz IS NULL
+       OR e.created_at < $4)
+  AND ($5::text IS NULL OR EXISTS (
+      SELECT 1
+      FROM email_recipients r
+      WHERE r.email_id = e.id
+        AND r.email_address = $5
+  ))
+ORDER BY e.created_at DESC, e.id DESC
+LIMIT $7
+OFFSET $6
+`
+
+type ListEmailsByFiltersParams struct {
+	ApplicationID  pgtype.UUID        `json:"application_id"`
+	Status         pgtype.Text        `json:"status"`
+	CreatedFrom    pgtype.Timestamptz `json:"created_from"`
+	CreatedTo      pgtype.Timestamptz `json:"created_to"`
+	RecipientEmail pgtype.Text        `json:"recipient_email"`
+	OffsetCount    int32              `json:"offset_count"`
+	LimitCount     int32              `json:"limit_count"`
+}
+
+func (q *Queries) ListEmailsByFilters(ctx context.Context, arg ListEmailsByFiltersParams) ([]EmailMessage, error) {
+	rows, err := q.db.Query(ctx, listEmailsByFilters,
+		arg.ApplicationID,
+		arg.Status,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.RecipientEmail,
+		arg.OffsetCount,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EmailMessage{}
+	for rows.Next() {
+		var i EmailMessage
+		if err := rows.Scan(
+			&i.ID,
+			&i.ApplicationID,
+			&i.TemplateID,
+			&i.TemplateVersionID,
+			&i.SenderName,
+			&i.SenderEmail,
+			&i.Subject,
+			&i.HtmlBody,
+			&i.TextBody,
+			&i.MessageMetadata,
+			&i.Priority,
+			&i.Status,
+			&i.ScheduledAt,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SentAt,
+			&i.CompletedAt,
+			&i.ProcessingStartedAt,
+			&i.LeaseOwner,
+			&i.LeaseExpiresAt,
+			&i.NextRetryAt,
+			&i.RetryCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecentEmailHistory = `-- name: ListRecentEmailHistory :many
 SELECT id, application_id, template_id, template_version_id, sender_name,
        sender_email, subject, html_body, text_body, message_metadata,
@@ -807,7 +894,7 @@ func (q *Queries) ScheduleEmailRetry(ctx context.Context, arg ScheduleEmailRetry
 	return err
 }
 
-const updateEmailScheduledAt = `-- name: UpdateEmailScheduledAt :exec
+const updateEmailScheduledAt = `-- name: UpdateEmailScheduledAt :execrows
 UPDATE email_messages
 SET scheduled_at = $1,
     updated_at = now()
@@ -821,12 +908,15 @@ type UpdateEmailScheduledAtParams struct {
 	ApplicationID pgtype.UUID        `json:"application_id"`
 }
 
-func (q *Queries) UpdateEmailScheduledAt(ctx context.Context, arg UpdateEmailScheduledAtParams) error {
-	_, err := q.db.Exec(ctx, updateEmailScheduledAt, arg.ScheduledAt, arg.ID, arg.ApplicationID)
-	return err
+func (q *Queries) UpdateEmailScheduledAt(ctx context.Context, arg UpdateEmailScheduledAtParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateEmailScheduledAt, arg.ScheduledAt, arg.ID, arg.ApplicationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const updateEmailStatus = `-- name: UpdateEmailStatus :exec
+const updateEmailStatus = `-- name: UpdateEmailStatus :execrows
 UPDATE email_messages
 SET status = $1,
     updated_at = now(),
@@ -844,7 +934,10 @@ type UpdateEmailStatusParams struct {
 	ApplicationID pgtype.UUID `json:"application_id"`
 }
 
-func (q *Queries) UpdateEmailStatus(ctx context.Context, arg UpdateEmailStatusParams) error {
-	_, err := q.db.Exec(ctx, updateEmailStatus, arg.Status, arg.ID, arg.ApplicationID)
-	return err
+func (q *Queries) UpdateEmailStatus(ctx context.Context, arg UpdateEmailStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateEmailStatus, arg.Status, arg.ID, arg.ApplicationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

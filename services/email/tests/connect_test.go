@@ -1,4 +1,4 @@
-package database
+package database_test
 
 import (
 	"context"
@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/nyambogahezron/core-stack/services/email-service/database/sqlc"
+	"github.com/nyambogahezron/core-stack/services/email/database"
+	db "github.com/nyambogahezron/core-stack/services/email/database/sqlc"
 )
 
 var _ db.DBTX = (*pgxpool.Pool)(nil)
@@ -16,18 +17,18 @@ func TestPoolConfigFromEnvDefaults(t *testing.T) {
 	setDatabaseEnv(t)
 	t.Setenv("CALLSTACK_EMAIL_DATABASE_URL", "postgres://localhost/email_service")
 
-	cfg, err := PoolConfigFromEnv()
+	cfg, err := database.PoolConfigFromEnv()
 	if err != nil {
 		t.Fatalf("PoolConfigFromEnv() error = %v", err)
 	}
-	if cfg.MaxConnections != defaultMaxConnections {
-		t.Errorf("MaxConnections = %d, want %d", cfg.MaxConnections, defaultMaxConnections)
+	if cfg.MaxConnections != 20 {
+		t.Errorf("MaxConnections = %d, want 20", cfg.MaxConnections)
 	}
-	if cfg.MinConnections != defaultMinConnections {
-		t.Errorf("MinConnections = %d, want %d", cfg.MinConnections, defaultMinConnections)
+	if cfg.MinConnections != 2 {
+		t.Errorf("MinConnections = %d, want 2", cfg.MinConnections)
 	}
-	if cfg.ConnectTimeout != defaultConnectTimeout {
-		t.Errorf("ConnectTimeout = %s, want %s", cfg.ConnectTimeout, defaultConnectTimeout)
+	if cfg.ConnectTimeout != 5*time.Second {
+		t.Errorf("ConnectTimeout = %s, want 5s", cfg.ConnectTimeout)
 	}
 }
 
@@ -41,7 +42,7 @@ func TestPoolConfigFromEnvOverrides(t *testing.T) {
 	t.Setenv("CALLSTACK_EMAIL_DB_CONNECT_TIMEOUT", "8s")
 	t.Setenv("CALLSTACK_EMAIL_DB_HEALTH_CHECK_PERIOD", "45s")
 
-	cfg, err := PoolConfigFromEnv()
+	cfg, err := database.PoolConfigFromEnv()
 	if err != nil {
 		t.Fatalf("PoolConfigFromEnv() error = %v", err)
 	}
@@ -62,14 +63,14 @@ func TestPoolConfigFromEnvRejectsInvalidConnectionCount(t *testing.T) {
 	t.Setenv("CALLSTACK_EMAIL_DB_MAX_CONNECTIONS", "2")
 	t.Setenv("CALLSTACK_EMAIL_DB_MIN_CONNECTIONS", "3")
 
-	if _, err := PoolConfigFromEnv(); err == nil {
+	if _, err := database.PoolConfigFromEnv(); err == nil {
 		t.Fatal("PoolConfigFromEnv() error = nil, want invalid connection count error")
 	}
 }
 
 func TestNewPoolDoesNotExposeInvalidDatabaseURL(t *testing.T) {
 	databaseURL := "postgres://user:sensitive-value@%"
-	cfg := PoolConfig{
+	cfg := database.PoolConfig{
 		DatabaseURL:       databaseURL,
 		MaxConnections:    1,
 		MinConnections:    0,
@@ -79,7 +80,7 @@ func TestNewPoolDoesNotExposeInvalidDatabaseURL(t *testing.T) {
 		HealthCheckPeriod: time.Minute,
 	}
 
-	_, err := NewPool(context.Background(), cfg)
+	_, err := database.NewPool(context.Background(), cfg)
 	if err == nil {
 		t.Fatal("NewPool() error = nil, want invalid URL error")
 	}

@@ -162,7 +162,7 @@ func (q *Queries) ListActiveProviderConfigs(ctx context.Context, applicationID p
 	return items, nil
 }
 
-const setProviderConfigActive = `-- name: SetProviderConfigActive :exec
+const setProviderConfigActive = `-- name: SetProviderConfigActive :execrows
 UPDATE provider_configs
 SET active = $1,
     is_default = CASE WHEN $1 = FALSE THEN FALSE ELSE is_default END,
@@ -177,18 +177,21 @@ type SetProviderConfigActiveParams struct {
 	ApplicationID pgtype.UUID `json:"application_id"`
 }
 
-func (q *Queries) SetProviderConfigActive(ctx context.Context, arg SetProviderConfigActiveParams) error {
-	_, err := q.db.Exec(ctx, setProviderConfigActive, arg.Active, arg.ID, arg.ApplicationID)
-	return err
+func (q *Queries) SetProviderConfigActive(ctx context.Context, arg SetProviderConfigActiveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setProviderConfigActive, arg.Active, arg.ID, arg.ApplicationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const updateProviderConfigMetadata = `-- name: UpdateProviderConfigMetadata :exec
+const updateProviderConfigMetadata = `-- name: UpdateProviderConfigMetadata :execrows
 UPDATE provider_configs
 SET config_metadata = $1,
     secret_reference = COALESCE($2, secret_reference),
     updated_at = now()
 WHERE id = $3
-  AND (application_id = $4 OR application_id IS NULL)
+  AND application_id = $4
 `
 
 type UpdateProviderConfigMetadataParams struct {
@@ -198,12 +201,15 @@ type UpdateProviderConfigMetadataParams struct {
 	ApplicationID   pgtype.UUID `json:"application_id"`
 }
 
-func (q *Queries) UpdateProviderConfigMetadata(ctx context.Context, arg UpdateProviderConfigMetadataParams) error {
-	_, err := q.db.Exec(ctx, updateProviderConfigMetadata,
+func (q *Queries) UpdateProviderConfigMetadata(ctx context.Context, arg UpdateProviderConfigMetadataParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateProviderConfigMetadata,
 		arg.ConfigMetadata,
 		arg.SecretReference,
 		arg.ID,
 		arg.ApplicationID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

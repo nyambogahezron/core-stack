@@ -56,35 +56,39 @@ const createEmailTemplateVersion = `-- name: CreateEmailTemplateVersion :one
 INSERT INTO email_template_versions (
     template_id, version, subject_template, html_template, text_template,
     variable_definitions
-) VALUES (
-    $1,
-    $2,
-    $3,
-    $4,
-    $5,
-    COALESCE($6, '{}'::jsonb)
 )
+SELECT t.id AS template_id,
+       $1 AS version,
+       $2 AS subject_template,
+       $3 AS html_template,
+       $4 AS text_template,
+       COALESCE($5, '{}'::jsonb) AS variable_definitions
+FROM email_templates t
+WHERE t.id = $6
+  AND t.application_id = $7
 RETURNING id, template_id, version, subject_template, html_template,
           text_template, variable_definitions, created_at
 `
 
 type CreateEmailTemplateVersionParams struct {
-	TemplateID          pgtype.UUID `json:"template_id"`
 	Version             int32       `json:"version"`
 	SubjectTemplate     string      `json:"subject_template"`
 	HtmlTemplate        pgtype.Text `json:"html_template"`
 	TextTemplate        pgtype.Text `json:"text_template"`
-	VariableDefinitions interface{} `json:"variable_definitions"`
+	VariableDefinitions []byte      `json:"variable_definitions"`
+	TemplateID          pgtype.UUID `json:"template_id"`
+	ApplicationID       pgtype.UUID `json:"application_id"`
 }
 
 func (q *Queries) CreateEmailTemplateVersion(ctx context.Context, arg CreateEmailTemplateVersionParams) (EmailTemplateVersion, error) {
 	row := q.db.QueryRow(ctx, createEmailTemplateVersion,
-		arg.TemplateID,
 		arg.Version,
 		arg.SubjectTemplate,
 		arg.HtmlTemplate,
 		arg.TextTemplate,
 		arg.VariableDefinitions,
+		arg.TemplateID,
+		arg.ApplicationID,
 	)
 	var i EmailTemplateVersion
 	err := row.Scan(
@@ -142,6 +146,35 @@ type GetEmailTemplateByKeyParams struct {
 
 func (q *Queries) GetEmailTemplateByKey(ctx context.Context, arg GetEmailTemplateByKeyParams) (EmailTemplate, error) {
 	row := q.db.QueryRow(ctx, getEmailTemplateByKey, arg.ApplicationID, arg.Key)
+	var i EmailTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.ApplicationID,
+		&i.Name,
+		&i.Key,
+		&i.Active,
+		&i.CurrentVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getEmailTemplateForUpdate = `-- name: GetEmailTemplateForUpdate :one
+SELECT id, application_id, name, key, active, current_version, created_at, updated_at
+FROM email_templates
+WHERE id = $1
+  AND application_id = $2
+FOR UPDATE
+`
+
+type GetEmailTemplateForUpdateParams struct {
+	ID            pgtype.UUID `json:"id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+}
+
+func (q *Queries) GetEmailTemplateForUpdate(ctx context.Context, arg GetEmailTemplateForUpdateParams) (EmailTemplate, error) {
+	row := q.db.QueryRow(ctx, getEmailTemplateForUpdate, arg.ID, arg.ApplicationID)
 	var i EmailTemplate
 	err := row.Scan(
 		&i.ID,
@@ -224,7 +257,7 @@ func (q *Queries) ListEmailTemplates(ctx context.Context, applicationID pgtype.U
 	return items, nil
 }
 
-const setEmailTemplateActive = `-- name: SetEmailTemplateActive :exec
+const setEmailTemplateActive = `-- name: SetEmailTemplateActive :execrows
 UPDATE email_templates
 SET active = $1,
     updated_at = now()
@@ -238,12 +271,15 @@ type SetEmailTemplateActiveParams struct {
 	ApplicationID pgtype.UUID `json:"application_id"`
 }
 
-func (q *Queries) SetEmailTemplateActive(ctx context.Context, arg SetEmailTemplateActiveParams) error {
-	_, err := q.db.Exec(ctx, setEmailTemplateActive, arg.Active, arg.ID, arg.ApplicationID)
-	return err
+func (q *Queries) SetEmailTemplateActive(ctx context.Context, arg SetEmailTemplateActiveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setEmailTemplateActive, arg.Active, arg.ID, arg.ApplicationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const updateEmailTemplate = `-- name: UpdateEmailTemplate :exec
+const updateEmailTemplate = `-- name: UpdateEmailTemplate :execrows
 UPDATE email_templates
 SET name = COALESCE($1, name),
     active = COALESCE($2, active),
@@ -261,13 +297,16 @@ type UpdateEmailTemplateParams struct {
 	ApplicationID  pgtype.UUID `json:"application_id"`
 }
 
-func (q *Queries) UpdateEmailTemplate(ctx context.Context, arg UpdateEmailTemplateParams) error {
-	_, err := q.db.Exec(ctx, updateEmailTemplate,
+func (q *Queries) UpdateEmailTemplate(ctx context.Context, arg UpdateEmailTemplateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateEmailTemplate,
 		arg.Name,
 		arg.Active,
 		arg.CurrentVersion,
 		arg.ID,
 		arg.ApplicationID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

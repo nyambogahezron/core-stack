@@ -10,7 +10,7 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
-	"github.com/nyambogahezron/core-stack/services/email-service/database/migrations"
+	"github.com/nyambogahezron/core-stack/services/email/database/migrations"
 )
 
 func main() {
@@ -22,7 +22,7 @@ func main() {
 
 func run(args []string, output io.Writer, databaseURL string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: go run ./cmd/migrate <up|down-one|down-all|version|force-version VERSION>")
+		return fmt.Errorf("usage: go run ./database/migrate <up|down-one|down-all|version|force-version VERSION>")
 	}
 	if databaseURL == "" {
 		return fmt.Errorf("CALLSTACK_EMAIL_DATABASE_URL is required")
@@ -31,7 +31,7 @@ func run(args []string, output io.Writer, databaseURL string) error {
 	command := args[0]
 	if command == "force-version" {
 		if len(args) != 2 {
-			return fmt.Errorf("usage: go run ./cmd/migrate force-version VERSION")
+			return fmt.Errorf("usage: go run ./database/migrate force-version VERSION")
 		}
 		version, err := strconv.Atoi(args[1])
 		if err != nil {

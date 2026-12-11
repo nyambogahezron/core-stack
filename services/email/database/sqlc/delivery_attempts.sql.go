@@ -82,6 +82,90 @@ func (q *Queries) CreateDeliveryAttempt(ctx context.Context, arg CreateDeliveryA
 	return i, err
 }
 
+const createDeliveryAttemptForApplication = `-- name: CreateDeliveryAttemptForApplication :one
+INSERT INTO delivery_attempts (
+    email_id, provider_config_id, attempt_number, status,
+    provider_message_id, provider_response_code, provider_response_details,
+    error_classification, error_message, attempt_at, next_retry_at
+)
+SELECT e.id AS email_id,
+       $1 AS provider_config_id,
+       $2 AS attempt_number,
+       COALESCE($3, 'queued') AS status,
+       $4 AS provider_message_id,
+       $5 AS provider_response_code,
+       COALESCE($6, '{}'::jsonb) AS provider_response_details,
+       $7 AS error_classification,
+       $8 AS error_message,
+       COALESCE($9, now()) AS attempt_at,
+       $10 AS next_retry_at
+FROM email_messages e
+WHERE e.id = $11
+  AND e.application_id = $12
+  AND (
+      $1::uuid IS NULL
+      OR EXISTS (
+          SELECT 1
+          FROM provider_configs p
+          WHERE p.id = $1
+            AND (p.application_id = e.application_id OR p.application_id IS NULL)
+      )
+  )
+RETURNING id, email_id, provider_config_id, attempt_number, status,
+          provider_message_id, provider_response_code, provider_response_details,
+          error_classification, error_message, attempt_at, completed_at,
+          next_retry_at
+`
+
+type CreateDeliveryAttemptForApplicationParams struct {
+	ProviderConfigID        pgtype.UUID        `json:"provider_config_id"`
+	AttemptNumber           int32              `json:"attempt_number"`
+	Status                  pgtype.Text        `json:"status"`
+	ProviderMessageID       pgtype.Text        `json:"provider_message_id"`
+	ProviderResponseCode    pgtype.Text        `json:"provider_response_code"`
+	ProviderResponseDetails []byte             `json:"provider_response_details"`
+	ErrorClassification     pgtype.Text        `json:"error_classification"`
+	ErrorMessage            pgtype.Text        `json:"error_message"`
+	AttemptAt               pgtype.Timestamptz `json:"attempt_at"`
+	NextRetryAt             pgtype.Timestamptz `json:"next_retry_at"`
+	EmailID                 pgtype.UUID        `json:"email_id"`
+	ApplicationID           pgtype.UUID        `json:"application_id"`
+}
+
+func (q *Queries) CreateDeliveryAttemptForApplication(ctx context.Context, arg CreateDeliveryAttemptForApplicationParams) (DeliveryAttempt, error) {
+	row := q.db.QueryRow(ctx, createDeliveryAttemptForApplication,
+		arg.ProviderConfigID,
+		arg.AttemptNumber,
+		arg.Status,
+		arg.ProviderMessageID,
+		arg.ProviderResponseCode,
+		arg.ProviderResponseDetails,
+		arg.ErrorClassification,
+		arg.ErrorMessage,
+		arg.AttemptAt,
+		arg.NextRetryAt,
+		arg.EmailID,
+		arg.ApplicationID,
+	)
+	var i DeliveryAttempt
+	err := row.Scan(
+		&i.ID,
+		&i.EmailID,
+		&i.ProviderConfigID,
+		&i.AttemptNumber,
+		&i.Status,
+		&i.ProviderMessageID,
+		&i.ProviderResponseCode,
+		&i.ProviderResponseDetails,
+		&i.ErrorClassification,
+		&i.ErrorMessage,
+		&i.AttemptAt,
+		&i.CompletedAt,
+		&i.NextRetryAt,
+	)
+	return i, err
+}
+
 const getLatestDeliveryAttempt = `-- name: GetLatestDeliveryAttempt :one
 SELECT d.id, d.email_id, d.provider_config_id, d.attempt_number, d.status,
        d.provider_message_id, d.provider_response_code, d.provider_response_details,
@@ -231,25 +315,97 @@ func (q *Queries) ListEmailsEligibleForRetry(ctx context.Context, limitCount int
 	return items, nil
 }
 
-const recordDeliveryAttemptRetry = `-- name: RecordDeliveryAttemptRetry :exec
-UPDATE delivery_attempts
+const listEmailsEligibleForRetryByApplication = `-- name: ListEmailsEligibleForRetryByApplication :many
+SELECT e.id, e.application_id, e.template_id, e.template_version_id,
+       e.sender_name, e.sender_email, e.subject, e.html_body, e.text_body,
+       e.message_metadata, e.priority, e.status, e.scheduled_at,
+       e.idempotency_key, e.created_at, e.updated_at, e.sent_at, e.completed_at,
+       e.processing_started_at, e.lease_owner, e.lease_expires_at,
+       e.next_retry_at, e.retry_count
+FROM email_messages e
+WHERE e.application_id = $1
+  AND e.status = 'retry_scheduled'
+  AND e.next_retry_at IS NOT NULL
+  AND e.next_retry_at <= now()
+ORDER BY e.next_retry_at, e.priority DESC
+LIMIT $2
+`
+
+type ListEmailsEligibleForRetryByApplicationParams struct {
+	ApplicationID pgtype.UUID `json:"application_id"`
+	LimitCount    int32       `json:"limit_count"`
+}
+
+func (q *Queries) ListEmailsEligibleForRetryByApplication(ctx context.Context, arg ListEmailsEligibleForRetryByApplicationParams) ([]EmailMessage, error) {
+	rows, err := q.db.Query(ctx, listEmailsEligibleForRetryByApplication, arg.ApplicationID, arg.LimitCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EmailMessage{}
+	for rows.Next() {
+		var i EmailMessage
+		if err := rows.Scan(
+			&i.ID,
+			&i.ApplicationID,
+			&i.TemplateID,
+			&i.TemplateVersionID,
+			&i.SenderName,
+			&i.SenderEmail,
+			&i.Subject,
+			&i.HtmlBody,
+			&i.TextBody,
+			&i.MessageMetadata,
+			&i.Priority,
+			&i.Status,
+			&i.ScheduledAt,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SentAt,
+			&i.CompletedAt,
+			&i.ProcessingStartedAt,
+			&i.LeaseOwner,
+			&i.LeaseExpiresAt,
+			&i.NextRetryAt,
+			&i.RetryCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordDeliveryAttemptRetry = `-- name: RecordDeliveryAttemptRetry :execrows
+UPDATE delivery_attempts d
 SET status = 'retry_scheduled',
     next_retry_at = $1,
-    completed_at = COALESCE(completed_at, now())
-WHERE id = $2
+    completed_at = COALESCE(d.completed_at, now())
+FROM email_messages e
+WHERE d.id = $2
+  AND d.email_id = e.id
+  AND e.application_id = $3
 `
 
 type RecordDeliveryAttemptRetryParams struct {
-	NextRetryAt pgtype.Timestamptz `json:"next_retry_at"`
-	ID          pgtype.UUID        `json:"id"`
+	NextRetryAt   pgtype.Timestamptz `json:"next_retry_at"`
+	ID            pgtype.UUID        `json:"id"`
+	ApplicationID pgtype.UUID        `json:"application_id"`
 }
 
-func (q *Queries) RecordDeliveryAttemptRetry(ctx context.Context, arg RecordDeliveryAttemptRetryParams) error {
-	_, err := q.db.Exec(ctx, recordDeliveryAttemptRetry, arg.NextRetryAt, arg.ID)
-	return err
+func (q *Queries) RecordDeliveryAttemptRetry(ctx context.Context, arg RecordDeliveryAttemptRetryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordDeliveryAttemptRetry, arg.NextRetryAt, arg.ID, arg.ApplicationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const updateDeliveryAttemptResult = `-- name: UpdateDeliveryAttemptResult :exec
+const updateDeliveryAttemptResult = `-- name: UpdateDeliveryAttemptResult :execrows
 UPDATE delivery_attempts d
 SET status = $1,
     provider_message_id = COALESCE($2, d.provider_message_id),
@@ -278,8 +434,8 @@ type UpdateDeliveryAttemptResultParams struct {
 	ApplicationID           pgtype.UUID        `json:"application_id"`
 }
 
-func (q *Queries) UpdateDeliveryAttemptResult(ctx context.Context, arg UpdateDeliveryAttemptResultParams) error {
-	_, err := q.db.Exec(ctx, updateDeliveryAttemptResult,
+func (q *Queries) UpdateDeliveryAttemptResult(ctx context.Context, arg UpdateDeliveryAttemptResultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateDeliveryAttemptResult,
 		arg.Status,
 		arg.ProviderMessageID,
 		arg.ProviderResponseCode,
@@ -291,5 +447,8 @@ func (q *Queries) UpdateDeliveryAttemptResult(ctx context.Context, arg UpdateDel
 		arg.ID,
 		arg.ApplicationID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

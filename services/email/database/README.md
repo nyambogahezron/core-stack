@@ -8,7 +8,8 @@ the same change so SQLC continues to validate against the current schema.
 
 ## Migrations
 
-Migrations use `golang-migrate` v4 through the service's `cmd/migrate` command.
+Migrations use `golang-migrate` v4 through the service's `database/migrate`
+command.
 Migration assets are embedded in the binary; the command uses the versioned SQL
 files and records the applied version in `schema_migrations`. Migrations follow
 the zero-padded `<version>_<description>.up.sql` and
@@ -27,19 +28,19 @@ Run commands from `services/email` with Go installed and
 
 ```sh
 # Apply all pending migrations.
-go run ./cmd/migrate up
+go run ./database/migrate up
 
 # Roll back the most recently applied migration.
-go run ./cmd/migrate down-one
+go run ./database/migrate down-one
 
 # Check current version and dirty state.
-go run ./cmd/migrate version
+go run ./database/migrate version
 
 # Roll back all migrations. Destructive: only use on disposable/local databases.
-go run ./cmd/migrate down-all
+go run ./database/migrate down-all
 
 # Recovery only: force a known version after investigating a dirty/stale state.
-go run ./cmd/migrate force-version 1
+go run ./database/migrate force-version 1
 ```
 
 `down-all` removes this service's tables and data. Do not run it against a
@@ -99,6 +100,51 @@ queries := db.New(pool)
 The generated SQLC `DBTX` interface is implemented by `*pgxpool.Pool`, so no
 additional repository or adapter layer is needed. A future process should own
 its own pool, not share a global pool across API and worker binaries.
+
+## Repository layer
+
+The domain contracts and persistence-neutral entities are in
+`internal/domain`. PostgreSQL implementations live in
+`internal/infrastructure/persistence/postgres` and map domain values to the
+generated SQLC types. The domain package does not import pgx or SQLC. Application
+code should depend on domain repository interfaces and receive their
+implementations explicitly.
+
+For example, an application service can depend only on the domain contract:
+
+```go
+func FindEmail(
+    ctx context.Context,
+    emails domain.EmailRepository,
+    applicationID, emailID domain.ID,
+) (domain.Email, error) {
+    return emails.Get(ctx, applicationID, emailID)
+}
+```
+
+`postgres.NewRepositories(pool)` returns the repository set for ordinary
+operations. Create a transactor with `postgres.NewTransactor(pool)`, then call
+`WithinTransaction(ctx, fn)` to create a transaction-scoped unit of work whose
+repositories all use the same `pgx.Tx`.
+Use that unit of work for operations that must commit together, such as creating
+an email with recipients or adding a template version. Template version creation
+requires the unit-of-work transaction; it locks the template row, inserts the
+next version, and updates `current_version` atomically.
+
+Repository errors wrap domain sentinels (`domain.ErrNotFound`,
+`domain.ErrConflict`, `domain.ErrInvalidData`, and `domain.ErrPersistence`) while
+retaining PostgreSQL causes for `errors.Is`/`errors.As`. Cancellation and deadline
+errors remain discoverable. Mutations and lookups include the owning application
+ID; recipient, attachment, attempt, and event inserts enforce ownership in SQL.
+Shared provider configurations may be read by applications but application-scoped
+updates cannot modify shared configuration.
+
+Tests can be run with `go test ./...` from `services/email`. Repository
+integration tests are skipped unless `CALLSTACK_EMAIL_TEST_DATABASE_URL` points
+to a disposable PostgreSQL database. The suite creates and drops a uniquely
+named temporary schema in that database; do not point it at a shared or
+production database. The role needs permission to create schemas and use
+`pgcrypto`.
 
 ## SQLC
 
