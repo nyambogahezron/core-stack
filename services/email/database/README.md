@@ -110,6 +110,9 @@ generated SQLC types. The domain package does not import pgx or SQLC. Applicatio
 code should depend on domain repository interfaces and receive their
 implementations explicitly.
 
+Application use cases, dependency injection, idempotency, template handling,
+and status transitions are documented in the [Email Service README](../README.md).
+
 For example, an application service can depend only on the domain contract:
 
 ```go

@@ -14,6 +14,7 @@ type EmailRepository interface {
 	ListRetryEligible(context.Context, ID, int32) ([]Email, error)
 	GetDetails(context.Context, ID, ID) (EmailDetails, error)
 	UpdateStatus(context.Context, ID, ID, EmailStatus) error
+	CancelIfStatus(context.Context, ID, ID, EmailStatus) error
 	UpdateSchedule(context.Context, ID, ID, time.Time) error
 	CountByStatus(context.Context, ID) (map[EmailStatus]int64, error)
 }

@@ -11,6 +11,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const cancelEmailIfStatus = `-- name: CancelEmailIfStatus :execrows
+UPDATE email_messages
+SET status = 'cancelled',
+    updated_at = now(),
+    completed_at = COALESCE(completed_at, now()),
+    processing_started_at = NULL,
+    lease_owner = NULL,
+    lease_expires_at = NULL,
+    next_retry_at = NULL
+WHERE id = $1
+  AND application_id = $2
+  AND status = $3
+  AND status IN ('draft', 'queued', 'retry_scheduled')
+`
+
+type CancelEmailIfStatusParams struct {
+	ID             pgtype.UUID `json:"id"`
+	ApplicationID  pgtype.UUID `json:"application_id"`
+	ExpectedStatus string      `json:"expected_status"`
+}
+
+func (q *Queries) CancelEmailIfStatus(ctx context.Context, arg CancelEmailIfStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelEmailIfStatus, arg.ID, arg.ApplicationID, arg.ExpectedStatus)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimPendingEmails = `-- name: ClaimPendingEmails :many
 WITH candidates AS (
     SELECT id

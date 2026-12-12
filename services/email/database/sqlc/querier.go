@@ -17,6 +17,7 @@ type Querier interface {
 	AddEmailRecipientForApplication(ctx context.Context, arg AddEmailRecipientForApplicationParams) (EmailRecipient, error)
 	AggregateEmailStatusVolume(ctx context.Context, arg AggregateEmailStatusVolumeParams) (AggregateEmailStatusVolumeRow, error)
 	AggregateEmailVolumeByDay(ctx context.Context, arg AggregateEmailVolumeByDayParams) ([]AggregateEmailVolumeByDayRow, error)
+	CancelEmailIfStatus(ctx context.Context, arg CancelEmailIfStatusParams) (int64, error)
 	ClaimPendingEmails(ctx context.Context, arg ClaimPendingEmailsParams) ([]EmailMessage, error)
 	CompleteEmailProcessing(ctx context.Context, arg CompleteEmailProcessingParams) error
 	CountEmailsByApplicationAndDateRange(ctx context.Context, arg CountEmailsByApplicationAndDateRangeParams) (int64, error)

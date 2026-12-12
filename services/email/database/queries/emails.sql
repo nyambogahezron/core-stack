@@ -138,6 +138,20 @@ SET status = sqlc.arg(status),
 WHERE id = sqlc.arg(id)
   AND application_id = sqlc.arg(application_id);
 
+-- name: CancelEmailIfStatus :execrows
+UPDATE email_messages
+SET status = 'cancelled',
+    updated_at = now(),
+    completed_at = COALESCE(completed_at, now()),
+    processing_started_at = NULL,
+    lease_owner = NULL,
+    lease_expires_at = NULL,
+    next_retry_at = NULL
+WHERE id = sqlc.arg(id)
+  AND application_id = sqlc.arg(application_id)
+  AND status = sqlc.arg(expected_status)
+  AND status IN ('draft', 'queued', 'retry_scheduled');
+
 -- name: UpdateEmailScheduledAt :execrows
 UPDATE email_messages
 SET scheduled_at = sqlc.arg(scheduled_at),

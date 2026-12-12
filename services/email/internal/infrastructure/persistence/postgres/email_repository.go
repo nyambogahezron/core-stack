@@ -169,6 +169,19 @@ func (r *emailRepository) UpdateStatus(
 	return requireRowsAffected("update email status", affected, err)
 }
 
+func (r *emailRepository) CancelIfStatus(
+	ctx context.Context,
+	applicationID, emailID domain.ID,
+	expected domain.EmailStatus,
+) error {
+	affected, err := r.queries.CancelEmailIfStatus(ctx, db.CancelEmailIfStatusParams{
+		ID:             toDBID(emailID),
+		ApplicationID:  toDBID(applicationID),
+		ExpectedStatus: string(expected),
+	})
+	return requireRowsAffected("cancel email from expected status", affected, err)
+}
+
 func (r *emailRepository) UpdateSchedule(
 	ctx context.Context,
 	applicationID, emailID domain.ID,

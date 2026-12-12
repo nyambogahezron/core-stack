@@ -127,6 +127,54 @@ func TestEmailRepositoryIsolationAndRelatedRecords(t *testing.T) {
 	}
 }
 
+func TestConditionalEmailCancellation(t *testing.T) {
+	fixture := newRepositoryFixture(t)
+	ctx := context.Background()
+	applicationID := randomID(t)
+	otherApplicationID := randomID(t)
+	email, err := fixture.repositories.Emails().Create(ctx, domain.Email{
+		ApplicationID: applicationID,
+		SenderEmail:   "sender@example.test",
+		Subject:       "Conditional transition",
+		Status:        domain.EmailStatusQueued,
+	})
+	if err != nil {
+		t.Fatalf("create email: %v", err)
+	}
+
+	if err := fixture.repositories.Emails().CancelIfStatus(
+		ctx,
+		applicationID,
+		email.ID,
+		domain.EmailStatusQueued,
+	); err != nil {
+		t.Fatalf("queued to cancelled: %v", err)
+	}
+	if err := fixture.repositories.Emails().CancelIfStatus(
+		ctx,
+		applicationID,
+		email.ID,
+		domain.EmailStatusQueued,
+	); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("stale transition error = %v, want ErrNotFound", err)
+	}
+	if err := fixture.repositories.Emails().CancelIfStatus(
+		ctx,
+		otherApplicationID,
+		email.ID,
+		domain.EmailStatusCancelled,
+	); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("cross-application transition error = %v, want ErrNotFound", err)
+	}
+	updated, err := fixture.repositories.Emails().Get(ctx, applicationID, email.ID)
+	if err != nil {
+		t.Fatalf("get transitioned email: %v", err)
+	}
+	if updated.Status != domain.EmailStatusCancelled {
+		t.Fatalf("email status = %q, want cancelled", updated.Status)
+	}
+}
+
 func TestTemplateProviderAttemptsAndTransactionRollback(t *testing.T) {
 	fixture := newRepositoryFixture(t)
 	ctx := context.Background()
