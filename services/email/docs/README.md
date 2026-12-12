@@ -19,7 +19,7 @@ attachments, provider integrations, background processing, retry policies, and r
 - `cmd/api`: API process entry point.
 - `cmd/worker`: asynchronous delivery process entry point.
 - `internal/config`: validated service configuration.
-- `internal/domain`: email rules and provider-independent types.
+- `internal/model`: email rules and provider-independent types.
 - `internal/application`: use cases and orchestration.
 - `internal/infrastructure`: PostgreSQL, RabbitMQ, provider, storage, and cache adapters.
 - `internal/transport`: HTTP/API mapping only.

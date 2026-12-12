@@ -14,8 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/nyambogahezron/core-stack/services/email/internal/domain"
-	"github.com/nyambogahezron/core-stack/services/email/internal/infrastructure/persistence/postgres"
+	domain "github.com/nyambogahezron/core-stack/services/email/internal/model"
+	"github.com/nyambogahezron/core-stack/services/email/internal/repository"
 )
 
 func TestEmailRepositoryIsolationAndRelatedRecords(t *testing.T) {
@@ -341,8 +341,8 @@ func TestConcurrentEmailIdempotency(t *testing.T) {
 }
 
 type repositoryFixture struct {
-	repositories *postgres.Repositories
-	transactor   *postgres.Transactor
+	repositories *repository.Repositories
+	transactor   *repository.Transactor
 }
 
 func newRepositoryFixture(t *testing.T) repositoryFixture {
@@ -416,11 +416,11 @@ func newRepositoryFixture(t *testing.T) repositoryFixture {
 		t.Fatalf("apply schema to isolated test schema: %v", err)
 	}
 
-	repositories, err := postgres.NewRepositories(testPool)
+	repositories, err := repository.NewRepositories(testPool)
 	if err != nil {
 		t.Fatalf("create repositories: %v", err)
 	}
-	transactor, err := postgres.NewTransactor(testPool)
+	transactor, err := repository.NewTransactor(testPool)
 	if err != nil {
 		t.Fatalf("create transactor: %v", err)
 	}

@@ -104,8 +104,8 @@ its own pool, not share a global pool across API and worker binaries.
 ## Repository layer
 
 The domain contracts and persistence-neutral entities are in
-`internal/domain`. PostgreSQL implementations live in
-`internal/infrastructure/persistence/postgres` and map domain values to the
+`internal/model`. PostgreSQL implementations live in
+`internal/repository` and map model values to the
 generated SQLC types. The domain package does not import pgx or SQLC. Application
 code should depend on domain repository interfaces and receive their
 implementations explicitly.

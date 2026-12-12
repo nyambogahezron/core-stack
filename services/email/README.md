@@ -1,28 +1,28 @@
 # CallStack Email Service
 
-The Email Service separates persistence-neutral domain contracts in
-`internal/domain` from application workflows in `internal/application/email`.
-The PostgreSQL/SQLC implementation is an infrastructure detail and is injected
-into the service. This package does not send email, select providers, or run
-background jobs.
+The Email Service uses a simple flow: HTTP handlers in `internal/handler`
+validate and translate requests, business logic in `internal/service` operates
+on the models and repository interfaces in `internal/model`, and PostgreSQL
+implementations live in `internal/repository`. This package does not send
+email, select providers, or run background jobs.
 
 ## Application service
 
-`email.NewService` receives small read interfaces, a transaction manager, and an
-optional `TemplateRenderer`. Use `email.AdaptTransactor` to adapt the domain
-transaction abstraction exposed by the PostgreSQL implementation:
+`service.NewService` receives small read interfaces, a transaction manager, and an
+optional `TemplateRenderer`. Use `emailapp.AdaptTransactor` to adapt the
+transaction abstraction exposed by the repository:
 
 ```go
 import (
-    emailapp "github.com/nyambogahezron/core-stack/services/email/internal/application/email"
-    "github.com/nyambogahezron/core-stack/services/email/internal/infrastructure/persistence/postgres"
+    emailapp "github.com/nyambogahezron/core-stack/services/email/internal/service"
+    "github.com/nyambogahezron/core-stack/services/email/internal/repository"
 )
 
-repositories, err := postgres.NewRepositories(pool)
+repositories, err := repository.NewRepositories(pool)
 if err != nil {
     return err
 }
-transactor, err := postgres.NewTransactor(pool)
+transactor, err := repository.NewTransactor(pool)
 if err != nil {
     return err
 }
@@ -44,22 +44,22 @@ if err != nil {
 ```
 
 The caller owns the PostgreSQL pool and must close it during shutdown. The
-application service has no global dependencies and does not import HTTP,
+service has no global dependencies and does not import HTTP,
 PostgreSQL, SQLC, or provider SDKs.
 
 ## HTTP transport
 
-`internal/transport/http` adapts HTTP requests to the application service. It
+`internal/handler` adapts HTTP requests to the service. It
 owns the JSON DTOs, UUID parsing/formatting, request validation, and safe
 application-error responses; it does not access PostgreSQL or SQLC directly.
-Create a handler with `httptransport.NewHandler(service, authenticator)` and
+Create a handler with `handler.NewHandler(service, authenticator)` and
 mount it on an `http.Server` from the process composition root. The caller
 owns the service dependencies, authenticator, server, and pool lifecycle.
 
 Every route requires one `Authorization: Bearer <token>` header. The injected
 `Authenticator` must validate the credential and return an application-scoped
 `Principal` with the permissions below. Invalid or revoked credentials should
-return `httptransport.ErrUnauthenticated`; other authentication failures are
+return `handler.ErrUnauthenticated`; other authentication failures are
 reported as a generic 503 response. Caller-supplied application IDs are not
 accepted: the authenticated principal's application ID is used for all
 operations. Principals with a tenant ID are rejected because the current email
@@ -72,6 +72,7 @@ header.
 | `POST /v1/emails` | `email:send` | Create an email; accepts an optional `Idempotency-Key` header. |
 | `GET /v1/emails` | `email:read` | List emails; supports `status`, `created_from`, `created_to`, `recipient`, `limit`, and `offset` query parameters. |
 | `GET /v1/emails/{id}` | `email:read` | Retrieve an email and its recipients. |
+| `GET /v1/emails/{id}/events` | `email:read` | Retrieve an email's lifecycle events, ordered newest first. |
 | `POST /v1/emails/{id}/cancel` | `email:cancel` | Cancel an email when its current state permits it. |
 
 JSON request bodies must use `Content-Type: application/json` and are limited to
@@ -183,7 +184,7 @@ message status; the current schema has no recipient `cancelled` status.
 
 ## Errors and adding use cases
 
-Application errors are discoverable with `errors.Is`, including
+Service errors are discoverable with `errors.Is`, including
 `domain.ErrInvalidEmail`, `domain.ErrEmailNotFound`,
 `domain.ErrTemplateNotFound`, `domain.ErrTemplateInactive`,
 `domain.ErrInvalidTemplateVariables`, `domain.ErrIdempotencyConflict`,
@@ -195,15 +196,14 @@ never serializes raw database or service errors.
 For a new use case, add a command/result only if the workflow needs one, keep
 the service method orchestration-focused, use application-scoped repository
 methods, and perform multi-repository writes through the injected transaction
-manager. Put state invariants in `internal/domain`; keep request/response DTOs
-in `internal/transport/http`.
+manager. Keep request/response DTOs with `internal/handler`.
 
 ## Validation
 
 From `services/email`, run:
 
 ```sh
-gofmt -w internal/application/email/*.go internal/domain/*.go
+gofmt -w internal/handler/*.go internal/service/*.go internal/model/*.go internal/repository/*.go
 go test ./...
 go vet ./...
 ```
