@@ -47,6 +47,47 @@ The caller owns the PostgreSQL pool and must close it during shutdown. The
 application service has no global dependencies and does not import HTTP,
 PostgreSQL, SQLC, or provider SDKs.
 
+## HTTP transport
+
+`internal/transport/http` adapts HTTP requests to the application service. It
+owns the JSON DTOs, UUID parsing/formatting, request validation, and safe
+application-error responses; it does not access PostgreSQL or SQLC directly.
+Create a handler with `httptransport.NewHandler(service, authenticator)` and
+mount it on an `http.Server` from the process composition root. The caller
+owns the service dependencies, authenticator, server, and pool lifecycle.
+
+Every route requires one `Authorization: Bearer <token>` header. The injected
+`Authenticator` must validate the credential and return an application-scoped
+`Principal` with the permissions below. Invalid or revoked credentials should
+return `httptransport.ErrUnauthenticated`; other authentication failures are
+reported as a generic 503 response. Caller-supplied application IDs are not
+accepted: the authenticated principal's application ID is used for all
+operations. Principals with a tenant ID are rejected because the current email
+schema and repository filters enforce application scope, not tenant scope.
+Do not implement the authenticator by trusting an arbitrary forwarded identity
+header.
+
+| Method and path | Permission | Behavior |
+| --- | --- | --- |
+| `POST /v1/emails` | `email:send` | Create an email; accepts an optional `Idempotency-Key` header. |
+| `GET /v1/emails` | `email:read` | List emails; supports `status`, `created_from`, `created_to`, `recipient`, `limit`, and `offset` query parameters. |
+| `GET /v1/emails/{id}` | `email:read` | Retrieve an email and its recipients. |
+| `POST /v1/emails/{id}/cancel` | `email:cancel` | Cancel an email when its current state permits it. |
+
+JSON request bodies must use `Content-Type: application/json` and are limited to
+1 MiB. Responses use JSON. Authentication failures, permissions, invalid
+requests, missing resources, state conflicts, timeouts, and internal errors
+have stable error codes and generic messages; raw service, database, and
+authentication errors are not returned to callers.
+
+The API-key management and gateway components do not currently expose a
+credential-validation contract, so this package intentionally requires the
+process composition root to inject a real authenticator. It does not provide a
+placeholder authenticator or a standalone `cmd/api` bootstrap that would
+accept unverified credentials. API startup can be wired once that trusted
+integration is defined. The API transport does not perform email delivery;
+worker processing remains separate.
+
 ## Creating an email
 
 `Service.CreateEmail` validates the application ID, sender, recipients, content
@@ -147,16 +188,15 @@ Application errors are discoverable with `errors.Is`, including
 `domain.ErrTemplateNotFound`, `domain.ErrTemplateInactive`,
 `domain.ErrInvalidTemplateVariables`, `domain.ErrIdempotencyConflict`,
 `domain.ErrInvalidEmailStatus`, `domain.ErrEmailStateConflict`, and
-`domain.ErrApplicationMismatch`.
-Persistence causes remain wrapped for diagnostics. A future HTTP layer should
-map known domain errors to safe responses rather than serialize raw database
-errors.
+`domain.ErrApplicationMismatch`. Persistence causes remain wrapped for
+diagnostics. The HTTP transport maps known domain errors to safe responses and
+never serializes raw database or service errors.
 
 For a new use case, add a command/result only if the workflow needs one, keep
 the service method orchestration-focused, use application-scoped repository
 methods, and perform multi-repository writes through the injected transaction
 manager. Put state invariants in `internal/domain`; keep request/response DTOs
-in the future transport layer.
+in `internal/transport/http`.
 
 ## Validation
 
