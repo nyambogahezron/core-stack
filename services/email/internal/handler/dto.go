@@ -7,8 +7,7 @@ import (
 	"strings"
 	"time"
 
-	domain "github.com/nyambogahezron/core-stack/services/email/internal/model"
-	"github.com/nyambogahezron/core-stack/services/email/internal/service"
+	domain "github.com/nyambogahezron/core-stack/services/email/internal/service"
 )
 
 type createEmailRequest struct {
@@ -113,23 +112,23 @@ func createCommandFromRequest(
 	request createEmailRequest,
 	applicationID domain.ID,
 	idempotencyKey *string,
-) (service.CreateEmailCommand, error) {
-	recipients := make([]service.RecipientInput, len(request.Recipients))
+) (domain.CreateEmailCommand, error) {
+	recipients := make([]domain.RecipientInput, len(request.Recipients))
 	for i, recipient := range request.Recipients {
-		recipients[i] = service.RecipientInput{
+		recipients[i] = domain.RecipientInput{
 			Type:         domain.RecipientType(recipient.Type),
 			EmailAddress: recipient.EmailAddress,
 			DisplayName:  recipient.DisplayName,
 		}
 	}
 
-	attachments := make([]service.AttachmentInput, len(request.Attachments))
+	attachments := make([]domain.AttachmentInput, len(request.Attachments))
 	for i, attachment := range request.Attachments {
 		fileID, err := parseID(attachment.FileID)
 		if err != nil {
-			return service.CreateEmailCommand{}, err
+			return domain.CreateEmailCommand{}, err
 		}
-		attachments[i] = service.AttachmentInput{
+		attachments[i] = domain.AttachmentInput{
 			FileID:        fileID,
 			Filename:      attachment.Filename,
 			MIMEType:      attachment.MIMEType,
@@ -137,7 +136,7 @@ func createCommandFromRequest(
 		}
 	}
 
-	return service.CreateEmailCommand{
+	return domain.CreateEmailCommand{
 		ApplicationID:     applicationID,
 		SenderName:        request.SenderName,
 		SenderEmail:       request.SenderEmail,

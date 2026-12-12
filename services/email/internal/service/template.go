@@ -2,116 +2,83 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
-	domain "github.com/nyambogahezron/core-stack/services/email/internal/model"
+	"github.com/jackc/pgx/v5"
+	db "github.com/nyambogahezron/core-stack/services/email/database/sqlc"
+	"github.com/nyambogahezron/core-stack/services/email/internal/validation"
 )
-
-type templateVariableDefinition struct {
-	Required bool `json:"required"`
-}
 
 func (s *Service) ResolveTemplate(
 	ctx context.Context,
-	applicationID domain.ID,
+	applicationID ID,
 	key string,
 	variables map[string]any,
 ) (ResolvedTemplate, error) {
-	if ctx == nil || isZeroID(applicationID) || strings.TrimSpace(key) == "" || strings.TrimSpace(key) != key {
-		return ResolvedTemplate{}, fmt.Errorf("resolve template: %w", domain.ErrInvalidArgument)
+	if ctx == nil || validation.IsZeroID([16]byte(applicationID)) {
+		return ResolvedTemplate{}, fmt.Errorf("resolve template: %w", ErrInvalidArgument)
 	}
-	if _, err := json.Marshal(variables); err != nil {
-		return ResolvedTemplate{}, fmt.Errorf("%w: variables must contain JSON-compatible values: %w", domain.ErrInvalidTemplateVariables, err)
+	if err := validation.ValidateTemplateRequest(key, variables); err != nil {
+		return ResolvedTemplate{}, fmt.Errorf("resolve template: %w", err)
 	}
 	return s.resolveTemplate(ctx, applicationID, key, variables)
 }
 
 func (s *Service) resolveTemplate(
 	ctx context.Context,
-	applicationID domain.ID,
+	applicationID ID,
 	key string,
 	variables map[string]any,
 ) (ResolvedTemplate, error) {
-	template, err := s.templates.GetByKey(ctx, applicationID, key)
+	templateRow, err := s.queries.GetEmailTemplateByKey(ctx, db.GetEmailTemplateByKeyParams{
+		ApplicationID: dbID(applicationID), Key: key,
+	})
 	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return ResolvedTemplate{}, fmt.Errorf("%w: %w", domain.ErrTemplateNotFound, err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ResolvedTemplate{}, fmt.Errorf("%w: %w", ErrTemplateNotFound, persistenceError("get email template", err))
 		}
-		return ResolvedTemplate{}, fmt.Errorf("get email template: %w", err)
+		return ResolvedTemplate{}, fmt.Errorf("get email template: %w", persistenceError("get email template", err))
 	}
+	template := templateFromDB(templateRow)
 	if template.ApplicationID != applicationID {
-		return ResolvedTemplate{}, domain.ErrApplicationMismatch
+		return ResolvedTemplate{}, ErrApplicationMismatch
 	}
 	if !template.Active {
-		return ResolvedTemplate{}, domain.ErrTemplateInactive
+		return ResolvedTemplate{}, ErrTemplateInactive
 	}
 	if template.CurrentVersion < 1 {
-		return ResolvedTemplate{}, fmt.Errorf("%w: current version must be positive", domain.ErrInvalidTemplate)
+		return ResolvedTemplate{}, fmt.Errorf("%w: current version must be positive", ErrInvalidTemplate)
 	}
 
-	version, err := s.templates.GetVersion(ctx, applicationID, template.ID, template.CurrentVersion)
+	versionRow, err := s.queries.GetEmailTemplateVersion(ctx, db.GetEmailTemplateVersionParams{
+		TemplateID: dbID(template.ID), Version: template.CurrentVersion, ApplicationID: dbID(applicationID),
+	})
 	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return ResolvedTemplate{}, fmt.Errorf("%w: current template version is missing: %w", domain.ErrInvalidTemplate, err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ResolvedTemplate{}, fmt.Errorf("%w: current template version is missing: %w", ErrInvalidTemplate, persistenceError("get email template version", err))
 		}
-		return ResolvedTemplate{}, fmt.Errorf("get email template version: %w", err)
+		return ResolvedTemplate{}, fmt.Errorf("get email template version: %w", persistenceError("get email template version", err))
 	}
+	version := templateVersionFromDB(versionRow)
 	if version.TemplateID != template.ID || version.Version != template.CurrentVersion {
-		return ResolvedTemplate{}, domain.ErrInvalidTemplate
+		return ResolvedTemplate{}, ErrInvalidTemplate
 	}
-	if err := validateTemplateVariables(version.VariableDefinitions, variables); err != nil {
+	if err := validation.ValidateTemplateVariables(version.VariableDefinitions, variables); err != nil {
 		return ResolvedTemplate{}, err
 	}
 	if s.renderer == nil {
-		return ResolvedTemplate{}, domain.ErrTemplateRendererRequired
+		return ResolvedTemplate{}, ErrTemplateRendererRequired
 	}
 	content, err := s.renderer.Render(ctx, version, variables)
 	if err != nil {
-		return ResolvedTemplate{}, fmt.Errorf("%w: %w", domain.ErrTemplateRender, err)
+		return ResolvedTemplate{}, fmt.Errorf("%w: %w", ErrTemplateRender, err)
 	}
-	content, err = validateRenderedContent(content)
+	content.HTMLBody, content.TextBody, err = validation.ValidateRenderedContent(
+		content.Subject, content.HTMLBody, content.TextBody,
+	)
 	if err != nil {
 		return ResolvedTemplate{}, err
 	}
 	return ResolvedTemplate{Template: template, Version: version, Content: content}, nil
-}
-
-func validateTemplateVariables(raw json.RawMessage, variables map[string]any) error {
-	if len(raw) == 0 {
-		raw = json.RawMessage("{}")
-	}
-	var definitions map[string]templateVariableDefinition
-	if err := json.Unmarshal(raw, &definitions); err != nil || definitions == nil {
-		if err == nil {
-			err = errors.New("variable definitions must be a JSON object")
-		}
-		return fmt.Errorf("%w: %w", domain.ErrInvalidTemplate, err)
-	}
-	for name, definition := range definitions {
-		if strings.TrimSpace(name) == "" {
-			return fmt.Errorf("%w: variable names must be non-empty", domain.ErrInvalidTemplate)
-		}
-		if definition.Required {
-			value, exists := variables[name]
-			if !exists || value == nil {
-				return fmt.Errorf("%w: required variable %q is missing", domain.ErrInvalidTemplateVariables, name)
-			}
-		}
-	}
-	return nil
-}
-
-func validateRenderedContent(content RenderedContent) (RenderedContent, error) {
-	if strings.TrimSpace(content.Subject) == "" || hasHeaderBreak(content.Subject) {
-		return RenderedContent{}, fmt.Errorf("%w: rendered subject must be non-empty and contain no line breaks", domain.ErrInvalidTemplate)
-	}
-	content.HTMLBody = nonEmptyBody(content.HTMLBody)
-	content.TextBody = nonEmptyBody(content.TextBody)
-	if content.HTMLBody == nil && content.TextBody == nil {
-		return RenderedContent{}, fmt.Errorf("%w: rendered body is empty", domain.ErrInvalidTemplate)
-	}
-	return content, nil
 }

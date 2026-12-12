@@ -16,18 +16,14 @@ attachments, provider integrations, background processing, retry policies, and r
 
 ## Internal architecture
 
-- `cmd/api`: API process entry point.
+- `cmd/api`: API process composition root; it must inject a trusted authenticator.
 - `cmd/worker`: asynchronous delivery process entry point.
-- `internal/config`: validated service configuration.
-- `internal/model`: email rules and provider-independent types.
-- `internal/application`: use cases and orchestration.
-- `internal/infrastructure`: PostgreSQL, RabbitMQ, provider, storage, and cache adapters.
-- `internal/transport`: HTTP/API mapping only.
-- `internal/workers`: provider-independent delivery worker orchestration.
-- `migrations`: Email Service-owned schema migrations.
-- `api`: proposed API specifications.
-- `templates`: reusable template assets.
-- `tests`: integration and contract tests.
+- `internal/handler`: HTTP routing, DTO conversion, request decoding, and safe errors.
+- `internal/service`: email types, commands/results, business rules, SQLC calls,
+  persistence mapping, and transaction orchestration.
+- `internal/validation`: reusable input validation helpers.
+- `database/sqlc`: generated PostgreSQL query code; do not edit generated files.
+- `tests`: external unit/HTTP tests and SQLC-backed integration tests.
 
 ## API design expectations
 
@@ -57,8 +53,9 @@ contract-test provider abstractions, and isolate test state.
 
 ## Deployment
 
-Deploy API and worker processes independently after implementation. Scale workers by
-queue depth and API processes by request load.
+Deploy API and worker processes independently once a trusted authentication
+integration is available. Scale workers by queue depth and API processes by
+request load.
 
 ## Future improvements
 

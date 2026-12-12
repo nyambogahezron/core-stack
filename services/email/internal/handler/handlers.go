@@ -13,8 +13,7 @@ import (
 	"strings"
 	"time"
 
-	domain "github.com/nyambogahezron/core-stack/services/email/internal/model"
-	applicationemail "github.com/nyambogahezron/core-stack/services/email/internal/service"
+	domain "github.com/nyambogahezron/core-stack/services/email/internal/service"
 )
 
 const maxRequestBodyBytes = 1 << 20
@@ -25,20 +24,12 @@ var (
 	errUnsupportedContent = errors.New("unsupported content type")
 )
 
-type EmailApplication interface {
-	CreateEmail(context.Context, applicationemail.CreateEmailCommand) (applicationemail.CreateEmailResult, error)
-	GetEmail(context.Context, domain.ID, domain.ID) (domain.EmailDetails, error)
-	GetEmailEvents(context.Context, domain.ID, domain.ID) ([]domain.EmailEvent, error)
-	ListEmails(context.Context, applicationemail.ListEmailsCommand) ([]domain.Email, error)
-	CancelEmail(context.Context, domain.ID, domain.ID) (domain.Email, error)
-}
-
 type Handler struct {
-	service       EmailApplication
+	service       domain.EmailApplication
 	authenticator Authenticator
 }
 
-func NewHandler(service EmailApplication, authenticator Authenticator) (*Handler, error) {
+func NewHandler(service domain.EmailApplication, authenticator Authenticator) (*Handler, error) {
 	if service == nil {
 		return nil, errors.New("email application service is required")
 	}
@@ -291,10 +282,10 @@ func (h *Handler) cancelEmail(
 	writeJSON(w, http.StatusOK, emailResponseFromDomain(value))
 }
 
-func listCommandFromRequest(r *http.Request, applicationID domain.ID) (applicationemail.ListEmailsCommand, error) {
+func listCommandFromRequest(r *http.Request, applicationID domain.ID) (domain.ListEmailsCommand, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return applicationemail.ListEmailsCommand{}, errInvalidRequest
+		return domain.ListEmailsCommand{}, errInvalidRequest
 	}
 	allowed := map[string]struct{}{
 		"status": {}, "created_from": {}, "created_to": {},
@@ -302,10 +293,10 @@ func listCommandFromRequest(r *http.Request, applicationID domain.ID) (applicati
 	}
 	for key := range query {
 		if _, ok := allowed[key]; !ok {
-			return applicationemail.ListEmailsCommand{}, errInvalidRequest
+			return domain.ListEmailsCommand{}, errInvalidRequest
 		}
 	}
-	command := applicationemail.ListEmailsCommand{ApplicationID: applicationID}
+	command := domain.ListEmailsCommand{ApplicationID: applicationID}
 	if value, ok, err := oneQueryValue(query, "status"); err != nil {
 		return command, err
 	} else if ok {
@@ -491,7 +482,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	}
 }
 
-func createResponseFromResult(result applicationemail.CreateEmailResult) createEmailResponse {
+func createResponseFromResult(result domain.CreateEmailResult) createEmailResponse {
 	recipients := make([]recipientResponse, len(result.Recipients))
 	for i := range result.Recipients {
 		recipients[i] = recipientResponseFromDomain(result.Recipients[i])

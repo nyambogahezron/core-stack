@@ -1,8 +1,12 @@
-package model
+package service
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"time"
+
+	"github.com/nyambogahezron/core-stack/services/email/internal/validation"
 )
 
 type ID [16]byte
@@ -19,6 +23,16 @@ const (
 	EmailStatusRetryScheduled EmailStatus = "retry_scheduled"
 	EmailStatusCancelled      EmailStatus = "cancelled"
 )
+
+func (s EmailStatus) IsValid() bool {
+	switch s {
+	case EmailStatusDraft, EmailStatusQueued, EmailStatusProcessing, EmailStatusSent,
+		EmailStatusDelivered, EmailStatusFailed, EmailStatusRetryScheduled, EmailStatusCancelled:
+		return true
+	default:
+		return false
+	}
+}
 
 type RecipientType string
 
@@ -174,4 +188,122 @@ type EmailEvent struct {
 	Type          string
 	Data          json.RawMessage
 	OccurredAt    time.Time
+}
+
+var (
+	ErrNotFound                 = errors.New("record not found")
+	ErrConflict                 = errors.New("record conflict")
+	ErrInvalidData              = errors.New("invalid persistence data")
+	ErrInvalidArgument          = validation.ErrInvalidArgument
+	ErrPersistence              = errors.New("persistence failure")
+	ErrInvalidEmail             = validation.ErrInvalidEmail
+	ErrInvalidRecipient         = validation.ErrInvalidRecipient
+	ErrInvalidAttachment        = validation.ErrInvalidAttachment
+	ErrInvalidTemplate          = validation.ErrInvalidTemplate
+	ErrInvalidTemplateVariables = validation.ErrInvalidTemplateVariables
+	ErrEmailNotFound            = errors.New("email not found")
+	ErrTemplateNotFound         = errors.New("email template not found")
+	ErrTemplateInactive         = errors.New("email template is inactive")
+	ErrTemplateRendererRequired = errors.New("template renderer is required")
+	ErrTemplateRender           = errors.New("template rendering failed")
+	ErrIdempotencyConflict      = errors.New("idempotency key was reused with different request data")
+	ErrApplicationMismatch      = errors.New("application ownership mismatch")
+	ErrInvalidEmailStatus       = errors.New("invalid email status transition")
+	ErrEmailStateConflict       = errors.New("email status changed concurrently")
+)
+
+func (email Email) CanTransitionTo(next EmailStatus) bool {
+	switch email.Status {
+	case EmailStatusDraft:
+		return next == EmailStatusQueued || next == EmailStatusCancelled
+	case EmailStatusQueued:
+		return next == EmailStatusProcessing || next == EmailStatusCancelled
+	case EmailStatusProcessing:
+		return next == EmailStatusSent || next == EmailStatusFailed || next == EmailStatusRetryScheduled
+	case EmailStatusSent:
+		return next == EmailStatusDelivered || next == EmailStatusFailed
+	case EmailStatusRetryScheduled:
+		return next == EmailStatusProcessing || next == EmailStatusCancelled
+	default:
+		return false
+	}
+}
+
+func (email *Email) TransitionTo(next EmailStatus) error {
+	if email == nil || !email.CanTransitionTo(next) {
+		return ErrInvalidEmailStatus
+	}
+	email.Status = next
+	return nil
+}
+
+type RecipientInput struct {
+	Type         RecipientType
+	EmailAddress string
+	DisplayName  *string
+}
+
+type AttachmentInput struct {
+	FileID        ID
+	Filename      string
+	MIMEType      *string
+	FileSizeBytes *int64
+}
+
+type CreateEmailCommand struct {
+	ApplicationID     ID
+	SenderName        *string
+	SenderEmail       string
+	Recipients        []RecipientInput
+	Subject           string
+	HTMLBody          *string
+	TextBody          *string
+	TemplateKey       *string
+	TemplateVariables map[string]any
+	Metadata          json.RawMessage
+	Priority          int16
+	IdempotencyKey    *string
+	ScheduledAt       *time.Time
+	Attachments       []AttachmentInput
+}
+
+type ListEmailsCommand struct {
+	ApplicationID ID
+	Status        *EmailStatus
+	CreatedFrom   *time.Time
+	CreatedTo     *time.Time
+	Recipient     *string
+	Limit         int32
+	Offset        int32
+}
+
+type CreateEmailResult struct {
+	Email       Email
+	Recipients  []Recipient
+	Attachments []Attachment
+	Replayed    bool
+}
+
+type RenderedContent struct {
+	Subject  string
+	HTMLBody *string
+	TextBody *string
+}
+
+type ResolvedTemplate struct {
+	Template EmailTemplate
+	Version  EmailTemplateVersion
+	Content  RenderedContent
+}
+
+type TemplateRenderer interface {
+	Render(context.Context, EmailTemplateVersion, map[string]any) (RenderedContent, error)
+}
+
+type EmailApplication interface {
+	CreateEmail(context.Context, CreateEmailCommand) (CreateEmailResult, error)
+	GetEmail(context.Context, ID, ID) (EmailDetails, error)
+	GetEmailEvents(context.Context, ID, ID) ([]EmailEvent, error)
+	ListEmails(context.Context, ListEmailsCommand) ([]Email, error)
+	CancelEmail(context.Context, ID, ID) (Email, error)
 }

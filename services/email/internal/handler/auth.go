@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	domain "github.com/nyambogahezron/core-stack/services/email/internal/model"
+	domain "github.com/nyambogahezron/core-stack/services/email/internal/service"
 )
 
 var ErrUnauthenticated = errors.New("unauthenticated")
